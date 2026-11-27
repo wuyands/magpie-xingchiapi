@@ -16,7 +16,12 @@ export function settings(options = {}) {
     throw new Error('timeoutMs 须为 1000–120000 的整数');
   const protocol = options.protocol ?? 'auto';
   if (!['auto', 'chat', 'responses', 'anthropic'].includes(protocol)) throw new Error('protocol 选项无效');
-  return { ...options, protocol, timeoutMs, baseURL: baseURL(options.baseURL, DEFAULT_API),
+  const loginTimeoutMs = options.loginTimeoutMs ?? 300000;
+  if (!Number.isInteger(loginTimeoutMs) || loginTimeoutMs < 30000 || loginTimeoutMs > 900000)
+    throw new Error('loginTimeoutMs 须为 30000–900000 的整数');
+  if (options.browserPath !== undefined && (typeof options.browserPath !== 'string' || !options.browserPath.trim()))
+    throw new Error('browserPath 须为浏览器可执行文件路径');
+  return { ...options, protocol, timeoutMs, loginTimeoutMs, baseURL: baseURL(options.baseURL, DEFAULT_API),
     consoleBaseURL: baseURL(options.consoleBaseURL, DEFAULT_CONSOLE) };
 }
 

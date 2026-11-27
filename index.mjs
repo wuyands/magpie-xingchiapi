@@ -1,5 +1,6 @@
 import { PROVIDER, settings, token, jwtExpiry, consoleClient, inferenceModels } from './src/client.mjs';
 import { modelCatalog } from './src/models.mjs';
+import { browserLogin } from './src/browser-login.mjs';
 
 export default async function XingchiAPI(input = {}, options = {}) {
   const opts = settings(options);
@@ -20,9 +21,13 @@ export default async function XingchiAPI(input = {}, options = {}) {
     auth: {
       provider: PROVIDER,
       methods: [
+        {
+          type: 'oauth', label: '网页登录星驰（自动获取 API Key + 签到凭据）',
+          authorize: (_inputs, context) => browserLogin(opts, context),
+        },
         { type: 'api', label: '星驰 API Key（仅模型反代）', placeholder: 'sk-…' },
         {
-          type: 'api', keyless: true, label: 'API Key + 自动签到（导入控制台登录）',
+          type: 'api', keyless: true, label: 'API Key + 自动签到（手动导入）',
           prompts: [
             prompt('apiKey', '星驰控制台 → API 密钥中的 Key', true),
             prompt('consoleToken', '浏览器 localStorage 的 auth_token（用于签到）', true),
@@ -101,7 +106,7 @@ export default async function XingchiAPI(input = {}, options = {}) {
           if (error.reason === 'CHECKIN_ALREADY_CLAIMED') return { outcome: 'done', message: '今日已签到' };
           if (/TURNSTILE|CAPTCHA/.test(error.reason ?? '')) return { outcome: 'captcha', message: '请在星驰网站完成验证或签到' };
           if (/CHECKIN_(DISABLED|NOT_ENABLED|INACTIVE)/.test(error.reason ?? '')) return { outcome: 'inactive', message: '星驰当前未开启签到活动' };
-          if (error.status === 401) return { outcome: 'failed', message: '控制台登录已过期，请重新导入；模型 API Key 独立使用' };
+          if (error.status === 401) return { outcome: 'failed', message: '控制台登录已过期，请重新网页登录；模型 API Key 独立使用' };
           throw error;
         }
       },

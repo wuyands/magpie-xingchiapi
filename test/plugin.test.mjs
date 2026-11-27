@@ -47,7 +47,7 @@ test('one exported plugin function, no dependencies or network on factory load',
   assert.equal(config.provider.xingchiapi.api, 'https://api.xingchiapi.com/v1');
   assert.equal(plugin.auth.provider, 'xingchiapi');
   assert.equal(plugin.provider.id, 'xingchiapi');
-  assert.ok(plugin.auth.methods[1].prompts.every(p => p.type === 'password'));
+  assert.ok(plugin.auth.methods[2].prompts.every(p => p.type === 'password'));
 });
 
 test('validates options and retains path prefixes', () => {
@@ -77,7 +77,7 @@ test('discovery throws on upstream failure instead of deleting the previous cata
 
 test('credentials import validates profile and key, retains refresh but not a duplicate API key', async t => {
   const f = await fixture(t);
-  const result = await f.plugin.auth.methods[1].authorize({ apiKey: 'Bearer sk-import', consoleToken: 'Bearer console-import', refreshToken: 'refresh-import' });
+  const result = await f.plugin.auth.methods[2].authorize({ apiKey: 'Bearer sk-import', consoleToken: 'Bearer console-import', refreshToken: 'refresh-import' });
   assert.equal(result.type, 'success');
   assert.equal(result.key, 'sk-import');
   assert.equal(result.metadata.consoleToken, 'console-import');
@@ -87,7 +87,7 @@ test('credentials import validates profile and key, retains refresh but not a du
   assert.equal(f.calls[0].headers.authorization, 'Bearer console-import');
   assert.equal(f.calls[1].headers.authorization, 'Bearer sk-import');
   assert.equal(f.calls[0].headers['x-user-ui-request'], '1');
-  assert.equal((await f.plugin.auth.methods[1].authorize({ apiKey: '' })).type, 'failed');
+  assert.equal((await f.plugin.auth.methods[2].authorize({ apiKey: '' })).type, 'failed');
 });
 
 test('plain API key needs no console auth and skips checkin', async t => {

@@ -2,7 +2,7 @@
 
 [星驰 API](https://xingchiapi.com/) 的 [Magpie](https://github.com/yetone/magpie) 供应商插件，支持模型反代、流式响应、按账号发现模型、余额查询和每日自动签到。
 
-## 安装与登录
+## 登录
 
 需要支持供应商插件及 `auth.checkin` 的新版 Magpie（使用 Bun 运行插件）。本项目零第三方运行时依赖。
 
@@ -11,27 +11,23 @@ magpie plugin add github:wuyands/magpie-xingchiapi
 magpie plugin login xingchiapi
 ```
 
-也可在 Magpie 的插件页面添加 `github:wuyands/magpie-xingchiapi`，随后为 `xingchiapi` 添加账号。
+已经安装旧版时，先运行 `magpie plugin update`，再重新登录。
 
-登录有两种方式：
+网页登录需要 **Magpie 所在机器安装可见的 Edge/Chrome/Chromium，并具备桌面环境**；Windows 默认优先 Edge，macOS/Linux 支持自动查找或 `browserPath`。在远程服务器、纯命令行容器或 Android 上，可继续用手动导入方式；网页本身未提供第三方 OAuth 回调，自动登录依靠本机专用浏览器的 CDP 连接完成。
 
-- **星驰 API Key（仅模型反代）**：填入星驰控制台“API 密钥”中的 Key，模型调用即可使用。
-- **API Key + 自动签到（导入控制台登录）**：依次填写 API Key、控制台 `auth_token`、可选的 `refresh_token`。插件会验证控制台登录与模型列表，并保存账号邮箱。令牌输入框使用密码掩码。
+在 Magpie 登录方法里选择 **“网页登录星驰（自动获取 API Key + 签到凭据）”**。插件会启动一个**独立、临时的 Edge/Chrome 窗口**，不会复用你日常浏览器的个人资料。你在窗口内完成星驰登录和网站验证码后，插件从该临时窗口的星驰站点本地存储读取登录会话，并以会话身份只读查询账户 API 密钥列表；它会挑选状态为 `active` 且未过期的第一个密钥，以该密钥探测模型接口后保存到账户。密钥列表返回完整 Key，无需手工复制。若还没有可用密钥，插件会打开 API 密钥页，创建密钥后自动检测；插件本身不会创建、修改或删除密钥。
+
+登录成功后 Magpie 保存 API Key、控制台会话、刷新令牌和邮箱；临时浏览器会关闭并清理临时资料目录。网站密码只在星驰登录页面输入，不交给插件。浏览器启动或自动发现遇到环境问题时，仍可选择 **“API Key + 自动签到（手动导入）”** 兼容方式；该方式会让你填 API Key 与控制台令牌。默认等待 5 分钟，可在插件选项设置 `loginTimeoutMs`（30000–900000 毫秒）；也可用 `browserPath` 指定 Edge/Chrome/Chromium 可执行文件。
 
 API Key 与控制台令牌各有用途：API Key 调用模型；控制台登录用于余额、签到和续期。仅填 API Key 时，账号的签到状态会提示补充控制台登录。
 
-## 获取签到凭据
+## 手动导入（备用）
 
-1. 用浏览器登录 <https://xingchiapi.com/>，保持在这个网站内。
-2. 打开开发者工具（F12）→ **应用 / Application** → **本地存储 / Local Storage** → `https://xingchiapi.com`。
-3. 复制 `auth_token` 的值到插件的控制台令牌输入框，再将 `refresh_token` 的值填到下一项。
-4. 回到 Magpie，打开该供应商的 **签到 / 自动签到** 开关。
+在 Magpie 选择“API Key + 自动签到（手动导入）”，使用星驰控制台 API 密钥和登录会话令牌。网页登录流程通常会自动挑选已有密钥。
 
-`refresh_token` 可留空，此时控制台登录到期后需要重新导入。填入后，插件会在 JWT 即将到期或控制台返回 401 时续期，并将轮转后的两个令牌保存回当前 Magpie 账号。多个用量、签到请求共享刷新结果；取消单个请求不会中断其他请求的刷新。
+`refresh_token` 可留空，此时控制台登录到期后需要重新登录。网页登录模式会自动保存并续期轮转后的两个令牌。多个用量、签到请求共享刷新结果；取消单个请求不会中断其他请求的刷新。
 
-网站登录当前启用了 Turnstile，浏览器登录后导入令牌即可使用。本插件不保存网站密码。
-
-**令牌和 API Key 都只应填入本地 Magpie 的登录表单，勿提交到仓库或 Issue。**
+**令牌和 API Key 都只应保存在本地 Magpie 账号中，勿提交到仓库或 Issue。**
 
 ## 每日自动签到
 
@@ -132,6 +128,8 @@ magpie plugin add /absolute/path/to/magpie-xingchiapi
 ```sh
 MAGPIE_HOST_JS=/path/to/magpie/internal/plugin/host.js BUN_BIN=/path/to/bun node scripts/host-smoke.mjs
 ```
+
+加上 `MAGPIE_BROWSER_SMOKE=1` 可用本机 Edge/Chrome 打开本地虚拟登录页，验证“浏览器会话 → Magpie OAuth 回调 → 账号保存 → 签到钩子”整条流程。全部凭据为测试数据，不访问真实星驰账户。
 
 ## 接口依据
 
