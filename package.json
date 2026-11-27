@@ -1,0 +1,15 @@
+{
+  "name": "magpie-xingchiapi",
+  "version": "0.1.0",
+  "description": "星驰 API 的 Magpie 供应商插件：模型反代与每日自动签到",
+  "type": "module",
+  "main": "./index.mjs",
+  "exports": "./index.mjs",
+  "files": ["index.mjs", "src", "README.md", "LICENSE"],
+  "scripts": {"test": "node --test", "check": "node --check index.mjs && node --check src/client.mjs && node --check src/models.mjs"},
+  "engines": {"node": ">=22"},
+  "keywords": ["magpie", "opencode", "opencode-plugin", "xingchiapi", "checkin"],
+  "license": "MIT",
+  "repository": {"type": "git", "url": "https://github.com/wuyands/magpie-xingchiapi.git"},
+  "magpie": {"options": {"baseURL": "https://api.xingchiapi.com/v1", "consoleBaseURL": "https://xingchiapi.com", "protocol": "auto", "timeoutMs": 20000}}
+}

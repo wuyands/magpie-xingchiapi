@@ -1,0 +1,8 @@
+node_modules/
+*.tgz
+.env
+.env.*
+*.local.json
+plugin-auth.json
+coverage/
+.DS_Store
