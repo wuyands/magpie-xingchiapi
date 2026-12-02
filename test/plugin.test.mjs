@@ -99,11 +99,12 @@ test('plain API key needs no console auth and skips checkin', async t => {
   assert.equal(f.calls.length, 0);
 });
 
-test('new checkin posts no body and reports actual USD award without inventing a streak', async t => {
+test('new checkin posts no body and reports the actual credit award without inventing a streak', async t => {
   const f = await fixture(t);
   const result = await f.plugin.auth.checkin(f.getAuth);
   assert.equal(result.outcome, 'claimed');
   assert.equal(result.credit, 0.75);
+  assert.equal(result.message, '签到成功，获得 0.75 额度');
   assert.equal(result.streak, undefined);
   assert.match(f.calls[0].url, /timezone=Asia%2FShanghai/);
   assert.equal(f.calls[1].method, 'POST');
@@ -129,13 +130,36 @@ for (const [status, body] of [[409, { code: 'BAD_REQUEST', reason: 'CHECKIN_ALRE
   });
 }
 
-test('quota shows direct USD balance without a fabricated percentage', async t => {
+test('quota shows the direct credit balance without a currency claim or fabricated percentage', async t => {
   const f = await fixture(t);
   const usage = await f.plugin.auth.usage(f.getAuth);
-  assert.equal(usage.balance, '$1.2500');
+  assert.equal(usage.balance, '1.25');
   assert.equal(usage.windows[0].balance, 1.25);
-  assert.equal(usage.windows[0].unit, 'USD');
+  assert.equal(usage.windows[0].unit, '额度');
+  assert.equal(usage.windows[0].display, '1.25 额度');
   assert.equal(usage.windows[0].used, undefined);
+});
+
+test('integer credit awards render without decimals', async t => {
+  const f = await fixture(t, { 'POST /console/api/v1/user/checkin': (_req, res) => json(res, 200, envelope({ amount: 300, status: { claimed_today: true } })) });
+  const result = await f.plugin.auth.checkin(f.getAuth);
+  assert.equal(result.outcome, 'claimed');
+  assert.equal(result.credit, 300);
+  assert.equal(result.message, '签到成功，获得 300 额度');
+});
+
+test('offline or dead proxy surfaces as a readable failed outcome instead of raw host text', async t => {
+  const probe = createServer((_req, res) => res.end('{}'));
+  await new Promise(resolve => probe.listen(0, '127.0.0.1', resolve));
+  const dead = `http://127.0.0.1:${probe.address().port}`;
+  await new Promise(resolve => probe.close(resolve));
+  probe.closeAllConnections();
+  const plugin = await Plugin({ client: { auth: { set: async () => {} } } }, { consoleBaseURL: dead });
+  const getAuth = async () => ({ type: 'api', key: 'sk-test-only', metadata: { consoleToken: 'console-test-only' } });
+  const result = await plugin.auth.checkin(getAuth);
+  assert.equal(result.outcome, 'failed');
+  assert.match(result.message, /网络或 Magpie 代理不可达/);
+  assert.match(result.message, /ECONNREFUSED/);
 });
 
 test('expired console JWT refreshes once across concurrent hooks and persists the full account', async t => {
@@ -148,7 +172,7 @@ test('expired console JWT refreshes once across concurrent hooks and persists th
   });
   f.setAuth({ type: 'api', key: 'sk-preserved', metadata: { consoleToken: jwt(1), refreshToken: 'refresh-old', email: 'kept@example.invalid' } });
   const [quota, checkin] = await Promise.all([f.plugin.auth.usage(f.getAuth), f.plugin.auth.checkin(f.getAuth)]);
-  assert.equal(quota.balance, '$1.2500');
+  assert.equal(quota.balance, '1.25');
   assert.equal(checkin.outcome, 'claimed');
   assert.equal(f.calls.filter(c => c.url.includes('/auth/refresh')).length, 1);
   assert.equal((await f.getAuth()).key, 'sk-preserved');
@@ -165,7 +189,7 @@ test('401 renews a console token once and retries with the rotated credential', 
     'POST /console/api/v1/auth/refresh': (_req, res) => json(res, 200, envelope({ access_token: 'access-renewed', refresh_token: 'refresh-rotated', expires_in: 600 })),
   });
   f.setAuth({ type: 'api', key: 'sk-stays', metadata: { consoleToken: 'expired-opaque', refreshToken: 'refresh-old' } });
-  assert.equal((await f.plugin.auth.usage(f.getAuth)).balance, '$2.0000');
+  assert.equal((await f.plugin.auth.usage(f.getAuth)).balance, '2');
   assert.equal(f.calls.filter(c => c.url.endsWith('/user/profile')).length, 2);
   assert.equal((await f.getAuth()).key, 'sk-stays');
 });

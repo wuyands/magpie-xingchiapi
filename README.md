@@ -37,7 +37,7 @@ Magpie 负责调度：为该供应商开启自动签到后，每个北京时间�
 
 | 站点响应 | Magpie 状态 |
 | --- | --- |
-| 本次领取成功 | `claimed`，显示实际 USD 奖励 |
+| 本次领取成功 | `claimed`，显示实际领取的额度数值 |
 | 已领取，或并发返回 `CHECKIN_ALREADY_CLAIMED` | `done` |
 | 活动 `enabled: false` | `inactive` |
 | 账号只填了 API Key | `ineligible`，提示补充控制台登录 |
@@ -143,7 +143,7 @@ MAGPIE_HOST_JS=/path/to/magpie/internal/plugin/host.js BUN_BIN=/path/to/bun node
 | 签到领取 | `POST /api/v1/user/checkin`，无请求体 |
 | 令牌续期 | `POST /api/v1/auth/refresh`，`{"refresh_token":"..."}` |
 
-控制台响应采用 `{code: 0, data: ...}`，余额及奖励是直接 USD 数值。站点是 Sub2API 定制服务，认证流程与 New API 的用户 ID、session Cookie 或额度换算不同。
+控制台响应采用 `{code: 0, data: ...}`，余额及签到奖励是站内额度数值，插件以 `额度` 为单位原样展示，不把它标成货币。站点是 Sub2API 定制服务，认证流程与 New API 的用户 ID、session Cookie 或额度换算不同。
 
 Magpie 插件契约见[官方插件开发文档](https://github.com/yetone/magpie/blob/main/site/public/docs/zh/plugins.html)。本项目是独立社区插件。
 

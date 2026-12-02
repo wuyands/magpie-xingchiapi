@@ -2,6 +2,25 @@ import { PROVIDER, settings, token, jwtExpiry, consoleClient, inferenceModels } 
 import { modelCatalog } from './src/models.mjs';
 import { browserLogin } from './src/browser-login.mjs';
 
+/** 站内余额与签到奖励是“额度”数值，站点未声明货币单位；只显示数字，不加货币符号。 */
+function formatCredits(value) {
+  return Number.isInteger(value) ? String(value) : value.toFixed(2).replace(/\.?0+$/, '');
+}
+
+/** fetch 层失败（离线、代理不可达、超时）没有 HTTP 状态码，单独识别以便给出可读提示。 */
+function isNetworkFailure(error) {
+  if (!error || typeof error !== 'object') return false;
+  if (error.name === 'AbortError' || error.name === 'TimeoutError') return true;
+  const code = error.cause?.code ?? error.code;
+  if (typeof code === 'string' && /^(ECONNREFUSED|ECONNRESET|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|EPIPE|ENETUNREACH|EHOSTUNREACH|proxyconnect|UND_ERR_)/i.test(code)) return true;
+  return error instanceof TypeError && /fetch failed|network/i.test(error.message ?? '');
+}
+
+function networkHint(error) {
+  const cause = error?.cause?.message ?? error?.cause?.code ?? error?.code ?? error?.message ?? '未知错误';
+  return String(cause).replace(/Bearer\s+\S+/gi, 'Bearer ***').slice(0, 160);
+}
+
 export default async function XingchiAPI(input = {}, options = {}) {
   const opts = settings(options);
   const consoleAPI = consoleClient(input, opts);
@@ -77,15 +96,16 @@ export default async function XingchiAPI(input = {}, options = {}) {
       },
       async usage(getAuth, _provider, { signal } = {}) {
         const auth = await getAuth();
-        if (!auth?.metadata?.consoleToken) return { windows: [{ name: '账户余额', display: '导入控制台登录后显示 USD 余额' }] };
+        if (!auth?.metadata?.consoleToken) return { windows: [{ name: '账户额度', display: '导入控制台登录后显示站内额度' }] };
         const profile = await consoleAPI.request(getAuth, '/user/profile', { signal });
         const user = profile?.user ?? profile;
         const balance = user?.balance;
+        const shown = typeof balance === 'number' && Number.isFinite(balance) ? formatCredits(balance) : undefined;
         return {
           ...(user?.email ? { user: user.email } : {}),
-          ...(typeof balance === 'number' && Number.isFinite(balance) ? {
-            balance: `$${balance.toFixed(4)}`,
-            windows: [{ name: '账户余额', display: `$${balance.toFixed(4)}`, balance, unit: 'USD' }],
+          ...(shown ? {
+            balance: shown,
+            windows: [{ name: '账户额度', display: `${shown} 额度`, balance, unit: '额度' }],
           } : { windows: [] }),
         };
       },
@@ -101,12 +121,15 @@ export default async function XingchiAPI(input = {}, options = {}) {
           if (claimed?.status?.claimed_today !== true && !(typeof amount === 'number' && Number.isFinite(amount)))
             return { outcome: 'failed', message: '签到响应缺少 amount 或已签到状态，请检查控制台状态' };
           return { outcome: 'claimed', ...(typeof amount === 'number' && Number.isFinite(amount) && amount >= 0 ? { credit: amount } : {}),
-            message: typeof amount === 'number' && Number.isFinite(amount) ? `签到成功，获得 $${amount.toFixed(4)}` : '签到成功' };
+            message: typeof amount === 'number' && Number.isFinite(amount) ? `签到成功，获得 ${formatCredits(amount)} 额度` : '签到成功' };
         } catch (error) {
           if (error.reason === 'CHECKIN_ALREADY_CLAIMED') return { outcome: 'done', message: '今日已签到' };
           if (/TURNSTILE|CAPTCHA/.test(error.reason ?? '')) return { outcome: 'captcha', message: '请在星驰网站完成验证或签到' };
           if (/CHECKIN_(DISABLED|NOT_ENABLED|INACTIVE)/.test(error.reason ?? '')) return { outcome: 'inactive', message: '星驰当前未开启签到活动' };
           if (error.status === 401) return { outcome: 'failed', message: '控制台登录已过期，请重新网页登录；模型 API Key 独立使用' };
+          if (error.status === 403) return { outcome: 'failed', message: '控制台拒绝签到请求（403），请到星驰网站确认账号状态或完成验证' };
+          if (error.status === 429) return { outcome: 'failed', message: '签到请求被限流（429），稍后由 Magpie 自动重试' };
+          if (isNetworkFailure(error)) return { outcome: 'failed', message: `网络或 Magpie 代理不可达：${networkHint(error)}` };
           throw error;
         }
       },
