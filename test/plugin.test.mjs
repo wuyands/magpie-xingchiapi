@@ -162,6 +162,41 @@ test('offline or dead proxy surfaces as a readable failed outcome instead of raw
   assert.match(result.message, /ECONNREFUSED/);
 });
 
+test('a dead provider proxy still reaches the console through the direct transport', async t => {
+  const f = await fixture(t);
+  const original = globalThis.fetch;
+  const proxyFailure = () => {
+    const cause = Object.assign(new Error('proxyconnect tcp: dial tcp 127.0.0.1:9: connect: connection refused'), { code: 'ECONNREFUSED' });
+    throw new TypeError('fetch failed', { cause });
+  };
+  let proxied = 0;
+  let direct = 0;
+  globalThis.fetch = (..._args) => { proxied += 1; return proxyFailure(); };
+  t.after(() => { globalThis.fetch = original; });
+  const plugin = await Plugin({ client: { auth: { set: async () => {} } } }, {
+    baseURL: f.root + '/proxy/v1', consoleBaseURL: f.root + '/console',
+    directFetch: (...args) => { direct += 1; return original(...args); },
+  });
+  const result = await plugin.auth.checkin(f.getAuth);
+  assert.equal(result.outcome, 'claimed');
+  assert.equal(result.message, '签到成功，获得 0.75 额度');
+  assert.ok(proxied > 0 && direct > 0);
+  assert.ok(f.calls.some(c => c.url.startsWith('/console/api/v1/user/checkin')));
+});
+
+test('unreachable console quota degrades to a readable window instead of failing the panel', async t => {
+  const probe = createServer((_req, res) => res.end('{}'));
+  await new Promise(resolve => probe.listen(0, '127.0.0.1', resolve));
+  const dead = `http://127.0.0.1:${probe.address().port}`;
+  await new Promise(resolve => probe.close(resolve));
+  probe.closeAllConnections();
+  const plugin = await Plugin({ client: { auth: { set: async () => {} } } }, { consoleBaseURL: dead });
+  const quota = await plugin.auth.usage(async () => ({ type: 'api', key: 'sk-test-only', metadata: { consoleToken: 'console-test-only' } }));
+  assert.equal(quota.windows.length, 1);
+  assert.match(quota.windows[0].display, /额度暂不可用/);
+  assert.match(quota.windows[0].display, /ECONNREFUSED/);
+});
+
 test('expired console JWT refreshes once across concurrent hooks and persists the full account', async t => {
   const f = await fixture(t, {
     'POST /console/api/v1/auth/refresh': async (_req, res, call) => {

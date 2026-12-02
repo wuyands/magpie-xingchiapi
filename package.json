@@ -1,6 +1,6 @@
 {
   "name": "magpie-xingchiapi",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "星驰 API 的 Magpie 供应商插件：模型反代与每日自动签到",
   "type": "module",
   "main": "./index.mjs",

@@ -97,7 +97,15 @@ export default async function XingchiAPI(input = {}, options = {}) {
       async usage(getAuth, _provider, { signal } = {}) {
         const auth = await getAuth();
         if (!auth?.metadata?.consoleToken) return { windows: [{ name: '账户额度', display: '导入控制台登录后显示站内额度' }] };
-        const profile = await consoleAPI.request(getAuth, '/user/profile', { signal });
+        let profile;
+        try {
+          profile = await consoleAPI.request(getAuth, '/user/profile', { signal });
+        } catch (error) {
+          if (!isNetworkFailure(error)) throw error;
+          return { windows: [{ name: '账户额度', display: error.directFailed
+            ? `额度暂不可用：直连兜底失败（${networkHint(error)}）`
+            : `额度暂不可用：网络或代理不可达（${networkHint(error)}）` }] };
+        }
         const user = profile?.user ?? profile;
         const balance = user?.balance;
         const shown = typeof balance === 'number' && Number.isFinite(balance) ? formatCredits(balance) : undefined;
@@ -129,7 +137,9 @@ export default async function XingchiAPI(input = {}, options = {}) {
           if (error.status === 401) return { outcome: 'failed', message: '控制台登录已过期，请重新网页登录；模型 API Key 独立使用' };
           if (error.status === 403) return { outcome: 'failed', message: '控制台拒绝签到请求（403），请到星驰网站确认账号状态或完成验证' };
           if (error.status === 429) return { outcome: 'failed', message: '签到请求被限流（429），稍后由 Magpie 自动重试' };
-          if (isNetworkFailure(error)) return { outcome: 'failed', message: `网络或 Magpie 代理不可达：${networkHint(error)}` };
+          if (isNetworkFailure(error)) return { outcome: 'failed', message: error.directFailed
+            ? `网络不可达，直连兜底同样失败：${networkHint(error)}；请检查 Magpie 的代理节点，或把该供应商切换为直连`
+            : `网络或 Magpie 代理不可达：${networkHint(error)}` };
           throw error;
         }
       },

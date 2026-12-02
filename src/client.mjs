@@ -21,6 +21,8 @@ export function settings(options = {}) {
     throw new Error('loginTimeoutMs 须为 30000–900000 的整数');
   if (options.browserPath !== undefined && (typeof options.browserPath !== 'string' || !options.browserPath.trim()))
     throw new Error('browserPath 须为浏览器可执行文件路径');
+  if (options.directFetch !== undefined && typeof options.directFetch !== 'function')
+    throw new Error('directFetch 须为 fetch 函数');
   return { ...options, protocol, timeoutMs, loginTimeoutMs, baseURL: baseURL(options.baseURL, DEFAULT_API),
     consoleBaseURL: baseURL(options.consoleBaseURL, DEFAULT_CONSOLE) };
 }
@@ -49,7 +51,27 @@ export function reasonOf(body) {
   return typeof reason === 'string' && /^[A-Z0-9_]{1,100}$/.test(reason) ? reason : '';
 }
 
-export async function jsonRequest(url, { bearer, signal, timeoutMs = 20000, method = 'GET', body, consoleRequest = true } = {}) {
+// Magpie hands a plugin its per-provider proxy by replacing globalThis.fetch.
+// Bun.fetch stays the untouched original, so a dead proxy node must not be able
+// to take console login, quota and checkin down with it.
+const nativeFetch = (() => {
+  try {
+    if (typeof Bun !== 'undefined' && typeof Bun.fetch === 'function' && Bun.fetch !== globalThis.fetch)
+      return Bun.fetch.bind(Bun);
+  } catch {}
+  return null;
+})();
+
+export function isTransportError(error) {
+  if (!error || typeof error !== 'object') return false;
+  const code = error.cause?.code ?? error.code;
+  if (typeof code === 'string' && /^(ECONNREFUSED|ECONNRESET|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|EPIPE|ENETUNREACH|EHOSTUNREACH|UND_ERR_)/i.test(code))
+    return true;
+  const text = `${error.cause?.message ?? ''} ${error.message ?? ''}`;
+  return /proxyconnect|fetch failed|socket (?:hang up|closed)|network (?:error|is unreachable|is down)/i.test(text);
+}
+
+export async function jsonRequest(url, { bearer, signal, timeoutMs = 20000, method = 'GET', body, consoleRequest = true, directFetch } = {}) {
   const headers = new Headers({ accept: 'application/json' });
   if (bearer) headers.set('authorization', 'Bearer ' + token(bearer));
   if (consoleRequest) {
@@ -57,14 +79,30 @@ export async function jsonRequest(url, { bearer, signal, timeoutMs = 20000, meth
     headers.set('x-user-ui-request', '1');
     headers.set('accept-language', 'zh');
   }
-  const response = await fetch(url, { method, headers, redirect: 'error',
-    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs),
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
-  let result;
-  try { result = await response.json(); } catch { throw new ServiceError(response.status, 'INVALID_JSON'); }
-  if (!response.ok || (result.code !== undefined && result.code !== 0 && result.code !== '0'))
-    throw new ServiceError(response.status, reasonOf(result));
-  return result;
+  const payload = body === undefined ? {} : { body: JSON.stringify(body) };
+  const attempt = async fetcher => {
+    const response = await fetcher(url, { method, headers, redirect: 'error',
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs),
+      ...payload });
+    let result;
+    try { result = await response.json(); } catch { throw new ServiceError(response.status, 'INVALID_JSON'); }
+    if (!response.ok || (result.code !== undefined && result.code !== 0 && result.code !== '0'))
+      throw new ServiceError(response.status, reasonOf(result));
+    return result;
+  };
+  try {
+    return await attempt(fetch);
+  } catch (error) {
+    const alternative = directFetch === undefined ? nativeFetch : directFetch;
+    const stopped = signal?.aborted || error?.name === 'AbortError' || error?.name === 'TimeoutError';
+    if (!consoleRequest || !alternative || stopped || !isTransportError(error)) throw error;
+    try {
+      return await attempt(alternative);
+    } catch (retryError) {
+      if (retryError && typeof retryError === 'object') retryError.directFailed = true;
+      throw retryError;
+    }
+  }
 }
 
 export function dataOf(value) { return value?.data ?? value; }
@@ -107,6 +145,7 @@ export function consoleClient(input, options) {
         entry.promise = (async () => {
           const result = dataOf(await jsonRequest(endpoint('/auth/refresh'), {
             method: 'POST', body: { refresh_token: md.refreshToken }, timeoutMs: options.timeoutMs,
+            directFetch: options.directFetch,
           }));
           if (!result?.access_token) throw new Error('星驰刷新响应缺少 access_token');
           return { consoleToken: token(result.access_token), refreshToken: result.refresh_token || md.refreshToken,
@@ -135,7 +174,7 @@ export function consoleClient(input, options) {
     if (!auth?.metadata?.consoleToken) throw new Error('请使用“API Key + 自动签到”方式导入控制台 auth_token');
     const expires = auth.metadata.expiresAt || jwtExpiry(auth.metadata.consoleToken);
     if (auth.metadata.refreshToken && expires && expires <= Date.now() + 30000) auth = await renew(getAuth, auth, signal);
-    const call = current => jsonRequest(endpoint(path), { bearer: current.metadata.consoleToken, method, signal, timeoutMs: options.timeoutMs });
+    const call = current => jsonRequest(endpoint(path), { bearer: current.metadata.consoleToken, method, signal, timeoutMs: options.timeoutMs, directFetch: options.directFetch });
     try { return dataOf(await call(auth)); }
     catch (error) {
       if (error.status !== 401 || !auth.metadata.refreshToken) throw error;
